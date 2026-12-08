@@ -1,10 +1,12 @@
 """
-Summit & Stream Outfitters - STARTER dashboard (course project).
+Summit & Stream Outfitters - Interactive Sales Dashboard
+ITS 46600 Course Project (Michale Golston)
 
-Run:  streamlit run app.py
-Works: sidebar slicers, KPI cards, weekly trend with event bands, stacked column, master table.
-TODO (yours): bar chart, scatter, choropleth, layout polish, your own ideas.
-Snippets for the TODO items are in the project instruction document.
+Run: streamlit run app.py
+Features: 5 sidebar slicers with reset, 5 KPI cards, weekly revenue trend with event bands,
+quarterly category stacked column, sorted subcategory profit margin bar chart,
+USA per-capita choropleth map, customer income vs. spend scatterplot, and exportable summary/master tables.
+Adapted from the ITS 46600 starter kit and snippet library (Section 8).
 """
 import pandas as pd
 import plotly.express as px
@@ -137,13 +139,11 @@ overall = df["Profit"].sum() / df["Revenue"].sum() if df["Revenue"].sum() else 0
 fig_bar = px.bar(
     sub, x="Margin", y="Subcategory", orientation="h",
     color_discrete_sequence=[PALETTE[0]],
-    text=sub["Margin"].map("{:.0%}".format),
+    text=sub["Margin"].map("{:.1%}".format),
+    hover_data={"Revenue": ":$,.0f", "Profit": ":$,.0f", "Margin": ":.1%"},
 )
-# Add vertical dashed line showing overall average margin across filtered data
 fig_bar.add_vline(x=overall, line_dash="dash", line_color="#444444")   # overall average
-fig_bar.update_xaxes(title="Profit margin", tickformat=".0%", rangemode="tozero")
-fig_bar.update_yaxes(title="")
-style(fig_bar, "Profit margin by subcategory (dashed = overall)")
+fig_bar.update_xaxes(title="Profit margin", tickformat=".1%", rangemode="tozero")
 
 
 # 2. Choropleth map of revenue per 1,000 residents (G5)
