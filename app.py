@@ -43,9 +43,12 @@ years      = slicer("Year", tx["Year"], "f_year")
 regions    = slicer("Region", tx["Region"], "f_region")
 categories = slicer("Category", tx["Category"], "f_category")
 channels   = slicer("Channel", tx["Channel"], "f_channel")
+# Added 5th slicer for Customer Segment (filters the Customers sheet only)
 segments   = slicer("Customer segment", customers["Segment"], "f_segment")
 
+
 def reset_filters():
+    # Added "f_segment" so clicking Reset filters clears all 5 slicers back to defaults
     for k in ("f_year", "f_region", "f_category", "f_channel", "f_segment"):
         st.session_state.pop(k, None)   # widgets fall back to their defaults
 
@@ -86,10 +89,12 @@ def style(fig, title):
     fig.update_layout(
         title=dict(text=title, x=0, font=dict(size=16)),
         template="simple_white", font=dict(size=13),
+        # Increased top margin (t=85) so horizontal legends do not overlap chart titles
         margin=dict(l=10, r=10, t=85, b=10),
         legend=dict(orientation="h", y=1.12, title_text=""),
     )
     return fig
+
 
 # weekly revenue is easier to read than 1,000+ noisy daily points
 weekly = (df.set_index("Date")["Revenue"].resample("W").sum().reset_index())
@@ -121,7 +126,9 @@ fig_mix.update_yaxes(title="Revenue ($)", tickformat="$,.0f")
 fig_mix.update_xaxes(title="")
 style(fig_mix, "Quarterly revenue by category")
 
+
 # 1. Sorted bar chart of profit margin by subcategory (G4)
+# Group filtered transactions by Subcategory to calculate and sort profit margin (Goal G4)
 sub = df.groupby("Subcategory").agg(Revenue=("Revenue", "sum"), Profit=("Profit", "sum"))
 sub["Margin"] = sub["Profit"] / sub["Revenue"]
 sub = sub.sort_values("Margin").reset_index()          # sorted, not alphabetical
@@ -132,17 +139,21 @@ fig_bar = px.bar(
     color_discrete_sequence=[PALETTE[0]],
     text=sub["Margin"].map("{:.0%}".format),
 )
+# Add vertical dashed line showing overall average margin across filtered data
 fig_bar.add_vline(x=overall, line_dash="dash", line_color="#444444")   # overall average
 fig_bar.update_xaxes(title="Profit margin", tickformat=".0%", rangemode="tozero")
 fig_bar.update_yaxes(title="")
 style(fig_bar, "Profit margin by subcategory (dashed = overall)")
 
+
 # 2. Choropleth map of revenue per 1,000 residents (G5)
+# Aggregate filtered revenue by state and join State_Data for population (Goal G5)
 by_state = (
     df.groupby("State", as_index=False)["Revenue"].sum()
       .rename(columns={"State": "Abbrev"})
       .merge(states[["Abbrev", "State", "Population_2023_M"]], on="Abbrev")
 )
+# Normalize revenue per 1,000 residents so large-population states do not skew totals
 pop_k = by_state["Population_2023_M"] * 1000          # population in thousands
 by_state["Revenue per 1,000 residents"] = by_state["Revenue"] / pop_k
 
@@ -154,7 +165,9 @@ fig_map = px.choropleth(
 fig_map.update_layout(margin=dict(l=0, r=0, t=60, b=0))
 style(fig_map, "Revenue per 1,000 residents (rates, not totals)")
 
+
 # 3. Scatterplot from the Customers sheet (G6)
+# Filter Customers sheet by Region and Segment only (no Category/Channel in this table, Goal G6)
 cust = customers[customers["Region"].isin(regions) & customers["Segment"].isin(segments)]
 
 if not cust.empty:
@@ -176,6 +189,7 @@ with tab_overview:
     with right:
         st.plotly_chart(fig_mix, use_container_width=True)
 
+    # Second row of 2-column grid for Subcategory Margin bar chart and USA Choropleth map
     row2_left, row2_right = st.columns(2)
     with row2_left:
         st.plotly_chart(fig_bar, use_container_width=True)
@@ -183,6 +197,7 @@ with tab_overview:
         st.plotly_chart(fig_map, use_container_width=True)
 
 with tab_customers:
+    # Show friendly warning on empty selection; otherwise display scatterplot + slicer-scope note
     if cust.empty:
         st.warning("No customer data matches the selected Region and Segment filters.")
     else:
@@ -193,6 +208,40 @@ with tab_customers:
         )
 
 with tab_data:
+    st.subheader("Summary Table")
+    group_col = st.selectbox(
+        "Summarize by",
+        ["Category", "Region", "Subcategory", "Channel"],
+        key="summary_group",
+    )
+    summary = (
+        df.groupby(group_col, as_index=False)
+        .agg(
+            Orders=("Revenue", "count"),
+            Revenue=("Revenue", "sum"),
+            Profit=("Profit", "sum"),
+            Returns=("Returned", lambda s: (s == "Yes").sum()),
+        )
+        .sort_values("Revenue", ascending=False)
+    )
+    summary["Profit Margin"] = summary["Profit"] / summary["Revenue"]
+    summary["Return Rate"] = summary["Returns"] / summary["Orders"]
+
+    st.dataframe(
+        summary[[group_col, "Orders", "Revenue", "Profit", "Profit Margin", "Return Rate"]],
+        hide_index=True,
+        use_container_width=True,
+        column_config={
+            "Orders": st.column_config.NumberColumn(format="%d"),
+            "Revenue": st.column_config.NumberColumn(format="$%,.0f"),
+            "Profit": st.column_config.NumberColumn(format="$%,.0f"),
+            "Profit Margin": st.column_config.NumberColumn(format="%.1%"),
+            "Return Rate": st.column_config.NumberColumn(format="%.1%"),
+        },
+    )
+
+    st.divider()
+    st.subheader("All Filtered Transactions")
     all_cols = list(df.columns)
     shown = st.multiselect("Columns to show", all_cols, default=all_cols, key="f_cols")
 
@@ -206,3 +255,4 @@ with tab_data:
         file_name="filtered_transactions.csv",
         mime="text/csv",
     )
+
